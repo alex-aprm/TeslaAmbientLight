@@ -9,7 +9,7 @@
 #include "FootLight.h"
 #include "MirrorLight.h"
 
-#define AUTOSPORT_ESP32 true
+#define AUTOSPORT_ESP32 false
 
 #ifdef CONFIG_IDF_TARGET_ESP32S3
 const int pocketLedPin = 10;

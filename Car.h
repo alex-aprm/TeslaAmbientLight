@@ -41,10 +41,16 @@ public:
   bool handsOnRequired = false;
   bool handsOnWarning = false;
   bool handsOnAlert = false;
-  Gear gear;
+  Gear gear = GEAR_UNKNOWN;
   bool doorOpen[4] = { false, false, false, false };
   bool frunkOpen = false;
   bool doorHandlePull[2] = { false, false };
+  // Seat occupied and belt unbuckled (vehicle CAN 0x3A1), indexed like doorOpen:
+  // 0 front right, 1 front left, 2 rear right, 3 rear left.
+  // The rear centre seat lights both rear doors.
+  bool beltUnbuckled[4] = { false, false, false, false };
+  // Driver seat side, used to map driver/passenger belts to a door.
+  bool rightHandDrive = false;
   void openFrunk();
   void unlock();
   void unlockRemote();
@@ -69,6 +75,7 @@ private:
   void _processVehicleControl(unsigned char len, unsigned char data[]);
   void _processVehicleStatus(unsigned char len, unsigned char data[]);
   void _processGear(unsigned char len, unsigned char data[]);
+  void _processBelts(unsigned char len, unsigned char data[]);
   void _monitor(long unsigned int rxId, unsigned char len, unsigned char rxBuf[]);
   void _printMessage(unsigned char len, unsigned char data[], bool out);
   void _handle_twai_rx_message(twai_message_t &message);

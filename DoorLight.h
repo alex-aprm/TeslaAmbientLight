@@ -34,9 +34,12 @@ protected:
   uint32_t _oldTargetColor[numPixels];
   unsigned long _colorTransitionLastMs;
   unsigned long _targetStateMs;
+  bool _wasTurning = false;
+  unsigned long _turnStartMs = 0;
   void _setTargetColor(int i, double r, double g, double b);
   void _setCurrentColor(int i, double r, double g, double b);
   void _updateTargetColor(int i, double r, double g, double b);
+  void _welcome(byte effect, unsigned long age);
   void _fadeColor();
   void _fadeBrightness();
   void _pushColorToStrip();

@@ -10,25 +10,18 @@ void CarLight::init() {
 }
 
 void CarLight::processCarState(Car& car) {
-  long now = millis();
-  if (_oldGear != car.gear) {
-    if (_oldGear <= GEAR_PARK && car.gear >= GEAR_PARK) {
-      footwellLightState = FOOTWELL_OFF;
-       _oldGear = car.gear;
-    }
-    if (_oldGear > GEAR_PARK && car.gear <= GEAR_PARK) {
-      footwellLightState = FOOTWELL_ON;
-       _oldGear = car.gear;
-    }
-  }
-
-  if (!car.displayOn || !car.ambientLight) {
+  unsigned long now = millis();
+  if (welcomeEffect != WELCOME_RANDOM)
+    activeWelcomeEffect = welcomeEffect < WELCOME_COUNT ? welcomeEffect : WELCOME_STOCK;
+  // Footwell: on in Park (and before the first gear frame arrives), off while
+  // driving and whenever the car is asleep or ambient light is switched off.
+  if (car.displayOn && car.ambientLight && car.gear <= GEAR_PARK)
+    footwellLightState = FOOTWELL_ON;
+  else
     footwellLightState = FOOTWELL_OFF;
-    _oldGear = GEAR_NEUTRAL;
-  }
 
   for (byte i = 0; i < 4; i++) {
-    if (doorLightState[i] == IDLE_INIT && now - doorLightMs[i] > 2000)
+    if (doorLightState[i] == IDLE_INIT && now - doorLightMs[i] > welcomeMs)
       _changeDoorLightState(i, IDLE);
   }
 
@@ -69,7 +62,7 @@ void CarLight::processCarState(Car& car) {
 
   if (!car.displayOn || !car.ambientLight) {
     for (byte i = 0; i < 4; i++)
-      if (doorLightState[i] == IDLE || doorLightState[i] == IDLE_INIT)
+      if (doorLightState[i] == IDLE || doorLightState[i] == IDLE_INIT || doorLightState[i] == DIMMED)
         _changeDoorLightState(i, WAIT);
   } else {
     for (byte i = 0; i < 4; i++)
@@ -77,6 +70,8 @@ void CarLight::processCarState(Car& car) {
         _changeDoorLightState(i, IDLE_INIT);
   }
 
+  // Front doors: turn signal and blind spot. The lamp phase comes from the
+  // car (turningXLight) and is passed on as separate LIGHT / DARK states.
   for (byte i = 0; i < 2; i++) {
     bool blindSpot = car.blindSpotRight || car.blindSpotRightAlert;
     bool turning = car.turningRight;
@@ -86,29 +81,62 @@ void CarLight::processCarState(Car& car) {
       turning = car.turningLeft;
       turningLight = car.turningLeftLight;
     }
-    if (blindSpot) {
-      if (doorLightState[i] == IDLE)
-        _changeDoorLightState(i, BLIND_SPOT);
-      if (doorLightState[i] == TURNING)
-        _changeDoorLightSubState(i, TURNING_BLIND_SPOT);
+    DoorState state = doorLightState[i];
+    bool base = state == IDLE || isBeltAlert(state);
+    if (!base && !isTurning(state) && state != BLIND_SPOT)
+      continue;
+    unsigned long age = now - doorLightMs[i];
+
+    DoorState target;
+    if (turningLight) {
+      // Always start with the lit phase, so the wipe-on comes first.
+      target = blindSpot ? TURNING_BLIND_SPOT_LIGHT : TURNING_LIGHT;
+    } else if (isTurningLight(state) || (isTurning(state) && (turning || age < turnWipeMs))) {
+      // Lamp went dark: always pass the dark phase, and keep it at least
+      // for the wipe-off, even if the turn signal is already cancelled.
+      target = blindSpot ? TURNING_BLIND_SPOT_DARK : TURNING_DARK;
+    } else {
+      target = blindSpot ? BLIND_SPOT : IDLE;
     }
-    if (!blindSpot) {
-      if (doorLightState[i] == BLIND_SPOT)
+
+    // Do not cut a wipe-on short.
+    if (isTurningLight(state) && !isTurningLight(target) && age < turnWipeMs)
+      target = blindSpot ? TURNING_BLIND_SPOT_LIGHT : TURNING_LIGHT;
+
+    if (target == IDLE) {
+      if (!base)
         _changeDoorLightState(i, IDLE);
-      if (doorLightState[i] == TURNING_BLIND_SPOT)
-        _changeDoorLightSubState(i, TURNING);
+    } else if (target != state) {
+      // Blind spot appearing / clearing must not restart the wipe.
+      if (isTurning(state) && isTurning(target) && isTurningLight(state) == isTurningLight(target))
+        _changeDoorLightSubState(i, target);
+      else
+        _changeDoorLightState(i, target);
     }
-    if ((turning || turningLight) && (doorLightState[i] == IDLE))
-      _changeDoorLightState(i, TURNING);
+  }
 
-    if ((turning || turningLight) && (doorLightState[i] == BLIND_SPOT))
-      _changeDoorLightSubState(i, TURNING_BLIND_SPOT);
-
-    if (!(turning || turningLight) && doorLightState[i] == TURNING)
+  // Unbuckled belt in Drive: blink the corresponding door red. The phase
+  // comes from one clock, so all alerting doors blink together.
+  DoorState beltPhase = (now / beltBlinkMs) % 2 == 0 ? BELT_ALERT_LIGHT : BELT_ALERT_DARK;
+  for (byte i = 0; i < 4; i++) {
+    bool alert = car.gear == GEAR_DRIVE && car.beltUnbuckled[i];
+    if (alert) {
+      if (doorLightState[i] == IDLE || (isBeltAlert(doorLightState[i]) && doorLightState[i] != beltPhase))
+        _changeDoorLightState(i, beltPhase);
+    } else if (isBeltAlert(doorLightState[i])) {
       _changeDoorLightState(i, IDLE);
+    }
+  }
 
-    if (!(turning || turningLight) && (doorLightState[i] == TURNING_BLIND_SPOT))
-      _changeDoorLightState(i, BLIND_SPOT);
+  // Reverse gear: everything goes dark. Open-door states stay.
+  for (byte i = 0; i < 4; i++) {
+    DoorState state = doorLightState[i];
+    if (car.gear == GEAR_REAR) {
+      if (state != WAIT && state != DOOR_OPEN && state != DOOR_WAIT && state != DIMMED)
+        _changeDoorLightState(i, DIMMED);
+    } else if (state == DIMMED) {
+      _changeDoorLightState(i, IDLE);
+    }
   }
 
   allWait = true;
@@ -121,10 +149,12 @@ void CarLight::processCarState(Car& car) {
   byte oldBrightness = brightness;
   brightness = car.brightness;
 
-  stateChanged = stateChanged || (oldBrightness != brightness);
-
   if ((someDoorOpen || car.gear <= GEAR_PARK) && brightness < 0xA0)
     brightness = 0xA0;
+
+  // Compare after the floor is applied, otherwise a floored brightness
+  // differs from the car value on every loop and floods the network.
+  stateChanged = stateChanged || (oldBrightness != brightness);
 
   for (byte i = 0; i < 4; i++)
     doorLightAge[i] = millis() - doorLightMs[i];
@@ -149,6 +179,7 @@ void CarLight::sendLightState() {
       _udp->write((byte)(doorLightAge[i] >> 16));
       _udp->write((byte)(doorLightAge[i] >> 24));
     }
+    _udp->write(activeWelcomeEffect);
     _udp->endPacket();
     _udp->flush();
     _lastUdp = millis();
@@ -163,13 +194,15 @@ void CarLight::receiveLightState() {
 
   //byte doorNum = role - 1;
   char packetBuffer[255];
-  int packetSize = _udp->parsePacket();
-  if (packetSize) {
+  // Drain everything that is pending, so the module never lags behind.
+  while (_udp->parsePacket()) {
     int len = _udp->read(packetBuffer, 255);
     if (len > 0) {
       _lastUdp = millis();
       brightness = packetBuffer[0];
       byte doorLen = 5;
+      if (len > 1 + 4 * doorLen)
+        activeWelcomeEffect = (byte)packetBuffer[1 + 4 * doorLen];
 
       for (byte doorNum = 0; doorNum < 4; doorNum++) {
         byte lastState = doorLightState[doorNum];
@@ -199,6 +232,15 @@ void CarLight::receiveLightState() {
 }
 
 void CarLight::_changeDoorLightState(byte door, DoorState state) {
+  // Random welcome: pick a new effect when a welcome starts, but keep it the
+  // same for doors that join while it is still playing.
+  if (state == IDLE_INIT && welcomeEffect == WELCOME_RANDOM) {
+    bool playing = false;
+    for (byte i = 0; i < 4; i++)
+      playing = playing || doorLightState[i] == IDLE_INIT;
+    if (!playing)
+      activeWelcomeEffect = random(WELCOME_STOCK + 1, WELCOME_COUNT);
+  }
   doorLightState[door] = state;
   doorLightMs[door] = millis();
   stateChanged = true;

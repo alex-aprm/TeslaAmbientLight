@@ -81,6 +81,7 @@ void Car::init(byte v_pin, byte c_pin) {
     _VCAN->init_Filt(2, 0, 0x01030000);
     _VCAN->init_Filt(3, 0, 0x02E10000);
     _VCAN->init_Filt(4, 0, 0x01180000);
+    _VCAN->init_Filt(5, 0, 0x03A10000);
     _VCAN->setMode(MCP_NORMAL);
     Serial.println("Vehicle CAN BUS OK");
   } else
@@ -228,6 +229,22 @@ void Car::_processGear(unsigned char len, unsigned char data[]) {
     gear = (Gear)GEAR_UNKNOWN;
 }
 
+// 0x3A1 VCFRONT_vehicleStatus: 2-bit "unbuckled" chimes,
+// 1 = seat occupied and belt unbuckled.
+void Car::_processBelts(unsigned char len, unsigned char data[]) {
+  if (len < 6)
+    return;
+  bool driver = (data[4] & 0x03) == 1;
+  bool passenger = ((data[4] >> 2) & 0x03) == 1;
+  bool rearLeft = ((data[4] >> 4) & 0x03) == 1;
+  bool rearCenter = ((data[4] >> 6) & 0x03) == 1;
+  bool rearRight = (data[5] & 0x03) == 1;
+  beltUnbuckled[0] = rightHandDrive ? driver : passenger;
+  beltUnbuckled[1] = rightHandDrive ? passenger : driver;
+  beltUnbuckled[2] = rearRight || rearCenter;
+  beltUnbuckled[3] = rearLeft || rearCenter;
+}
+
 void Car::_processVehicleStatus(unsigned char len, unsigned char data[]) {
   if ((data[0] & 0x07) != 0)
     return;
@@ -259,6 +276,8 @@ void Car::process() {
       _processVehicleStatus(len, rxBuf);
     } else if (rxId == 0x118) {
       _processGear(len, rxBuf);
+    } else if (rxId == 0x3A1) {
+      _processBelts(len, rxBuf);
     }
   }
 
@@ -361,6 +380,8 @@ void Car::_handle_twai_rx_message(twai_message_t &message) {
       _processVehicleStatus(len, rxBuf);
     } else if (rxId == 0x118) {
       _processGear(len, rxBuf);
+    } else if (rxId == 0x3A1) {
+      _processBelts(len, rxBuf);
     }
   }
 }

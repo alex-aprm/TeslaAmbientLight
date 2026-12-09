@@ -9,7 +9,7 @@
 #include "FootLight.h"
 #include "MirrorLight.h"
 
-#define AUTOSPORT_ESP32 false
+#define AUTOSPORT_ESP32 true
 
 #ifdef CONFIG_IDF_TARGET_ESP32S3
 const int pocketLedPin = 10;
@@ -70,6 +70,9 @@ MirrorLight mirrorLight;
 
 void setup() {
   car.openFrunkWithDoor = true;
+  // Welcome animation: WELCOME_RANDOM (default), WELCOME_STOCK, one of WELCOME_WIPE ... WELCOME_METEOR
+  // (see CarLight.h). Random plays a different fancy one every time.
+  carLight.welcomeEffect = WELCOME_RANDOM;
 
   EEPROM.begin(8);
   if (saveRoleToEEPROM) {
@@ -91,8 +94,8 @@ void setup() {
       car.init(vCanPin, cCanPin);
     leftFootLight.initHL(1, leftFootwellHLPin);
     rightFootLight.initHL(2, rightFootwellHLPin);
-    //leftFootLight.initRGB(1, leftFootwellPin);
-    //rightFootLight.initRGB(2, rightFootwellPin);
+    leftFootLight.initRGB(1, leftFootwellPin);
+    rightFootLight.initRGB(2, rightFootwellPin);
     if (externalWifi) {
       WiFi.mode(WIFI_STA);
       WiFi.begin(ssid, password);
@@ -109,9 +112,9 @@ void setup() {
       if (!WiFi.config(local_IP, gateway, subnet)) {
         Serial.println("Configuration Failed!");
       }
-    
-      WiFi.mode(WIFI_AP);
-      WiFi.softAP(ssid, password, 1, 0, 10, false);
+    Serial.println("Starting WIFI");
+     // WiFi.mode(WIFI_AP);
+      WiFi.softAP(ssid, password);
       Serial.println("WIFI started");
     }
   } else {

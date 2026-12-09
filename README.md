@@ -28,9 +28,11 @@ What's actually implemented today:
 
 **Door strips**
 - Idle ambient gradient (blue → cyan/yellow) while the car is awake
-- Welcome animation when a door closes (white sweep along the strip)
+- Welcome animation when the car wakes up or a door closes. By default a random one of ten effects plays each time; a single effect or the stock white sweep (`WELCOME_STOCK`) can be selected with `carLight.welcomeEffect` in `setup()`: `WELCOME_WIPE`, `WELCOME_BLOOM`, `WELCOME_COLLIDE`, `WELCOME_SPARKLE`, `WELCOME_RAINBOW`, `WELCOME_BREATHE`, `WELCOME_SCANNER`, `WELCOME_STACK`, `WELCOME_HEARTBEAT`, `WELCOME_METEOR`. Try them in the emulator first
 - Door-open indicator (full red) on the open door, dim red on the others
-- Turn signal swipe on the front segment, side-matched to the indicator
+- Turn signal on the front segment, side-matched to the indicator: LEDs light one by one from the start of the strip, then go dark one by one from the start (0.1 s each way), following the real lamp phase. The first wave keeps running along the rest of the strip and wipes the idle light to black; when the signal ends the idle light fades back in
+- Unbuckled seatbelt alert: the door of an occupied, unbuckled seat blinks red while in Drive (all alerting doors in sync)
+- Everything goes dark in Reverse
 - Blind-spot warning (red front segment)
 - Combined turn + blind-spot (mixed red / yellow)
 - Autopilot hands-on cues: required (subtle blue), warning (stronger blue), alert (flashing blue)
@@ -83,6 +85,7 @@ One master ESP32 + four door slaves, all on a single Wi-Fi network that the mast
 | V-CAN   | 0x103 | Right-side doors (open + handle pull)             |
 | V-CAN   | 0x2E1 | Vehicle status (incl. frunk)                      |
 | V-CAN   | 0x118 | Gear selector                                     |
+| V-CAN   | 0x3A1 | Seatbelts (seat occupied and unbuckled)           |
 | C-CAN   | 0x399 | Autopilot state, blind-spot detection, hands-on   |
 | C-CAN   | 0x273 | Vehicle control frame (template for TX) + ambient-light bit |
 
@@ -94,12 +97,23 @@ The master runs a per-door state machine in `CarLight::processCarState` that map
 
 ```
 byte 0       brightness                       (1 byte)
-bytes 1..21  per door, repeated 4 times:
+bytes 1..20  per door, repeated 4 times:
                state            (1 byte)
                age low → high   (4 bytes, little-endian)
+byte 21      welcome effect                   (1 byte)
 ```
 
-`age` is "milliseconds since this state was entered on the master." Slaves use it to align local animation phases (turn-signal blink, hands-on flash) with the master's clock — there is no shared time synchronisation otherwise.
+`age` is "milliseconds since this state was entered on the master." Slaves use it to align local animations (turn-signal wipe, hands-on flash) with the master's clock — there is no shared time synchronisation otherwise.
+
+Blink phases are states of their own, timed by the master: `TURNING_LIGHT` / `TURNING_DARK` (and the `TURNING_BLIND_SPOT_*` pair) follow the car's turn-lamp bit, `BELT_ALERT_LIGHT` / `BELT_ALERT_DARK` alternate every 0.5 s. Door modules never derive a blink from `age`; they only animate the 0.1 s wipe inside the current state. The master always passes the dark phase after a lit one and holds each for at least the wipe time.
+
+# Emulator
+
+![Emulator: both sides of the car with the emulated strips, controls below](images/emulator.jpg)
+
+Open `emulator.html` in a browser — no build step. It runs a JavaScript port of the firmware as five separate controllers (master + four door modules, each with its own clock and loop) connected by an emulated UDP broadcast with adjustable delay and packet loss, and draws every strip, mirror, pocket and footwell light. Virtual car controls: display, ambient setting, gear, brightness, turn signals, blind spot, autosteer / hands-on, doors, seatbelts. Slow the simulation down to inspect short animations. Keep it in sync when changing `CarLight.cpp`, `DoorLight.cpp`, `MirrorLight.cpp` or `FootLight.cpp`.
+
+The pictures embedded in `emulator.html` are made from ["TeslaModel3-Mai2021-39"](https://commons.wikimedia.org/wiki/File:TeslaModel3-Mai2021-39.jpg) and ["TeslaModel3-Mai2021-37"](https://commons.wikimedia.org/wiki/File:TeslaModel3-Mai2021-37.jpg) by Ot, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0): cropped and joined into one picture per side (the rear doors are composed from the front right door card), then darkened and relit at runtime.
 
 **Slaves.** Each slave joins the AP, picks up its UDP socket, and renders the state to:
 - A long door-strip composed of *front + B-pillar + rear* segments (one physical strip, but the front and rear modules are addressed by different door nodes — front nodes drive `[0 .. front-1]`, rear nodes drive `[front+pillar .. end]`)

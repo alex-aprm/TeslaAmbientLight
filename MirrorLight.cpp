@@ -25,7 +25,7 @@ void MirrorLight::setColorByCarState(CarLight& carLight) {
   for (int i = 0; i < _numPixels; i++) {
     _setTargetColor(i, 0, 0, 0);
   }
-  if (state == TURNING_BLIND_SPOT) {
+  if (isTurningBlindSpot(state)) {
     for (int i = 6; i < _numPixels - 5; i++) {
       _setTargetColor(i, 255, 0, 0);
     }

@@ -109,6 +109,8 @@ Blink phases are states of their own, timed by the master: `TURNING_LIGHT` / `TU
 
 # Emulator
 
+**[Open the live emulator](https://alex-aprm.github.io/TeslaAmbientLight/emulator.html)**
+
 ![Emulator: both sides of the car with the emulated strips, controls below](images/emulator.jpg)
 
 Open `emulator.html` in a browser — no build step. It runs a JavaScript port of the firmware as five separate controllers (master + four door modules, each with its own clock and loop) connected by an emulated UDP broadcast with adjustable delay and packet loss, and draws every strip, mirror, pocket and footwell light. Virtual car controls: display, ambient setting, gear, brightness, turn signals, blind spot, autosteer / hands-on, doors, seatbelts. Slow the simulation down to inspect short animations. Keep it in sync when changing `CarLight.cpp`, `DoorLight.cpp`, `MirrorLight.cpp` or `FootLight.cpp`.

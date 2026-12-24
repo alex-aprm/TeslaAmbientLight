@@ -14,9 +14,10 @@ public:
   void initRGB(byte doorNum, byte ledPin);
   void initHL(byte doorNum, byte ledHLPin);
   void setColorByCarState(CarLight& carLight);
+  void showSolid(bool on);
 private:
   ledc_channel_t _ledChannel;
   ledc_timer_t _ledTimer;
-  byte _ledHLPin;
+  byte _ledHLPin = 0;
 };
 #endif

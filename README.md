@@ -61,8 +61,9 @@ What's actually implemented today:
 **Connectivity & ops**
 - Master runs its own Wi-Fi AP that the door slaves join (or optionally joins an existing AP)
 - UDP broadcast on port `3333`; adaptive cadence (30 ms when something is happening, 10 s when idle) keeps the channel quiet
-- ArduinoOTA on every node — no need to pull door cards apart for firmware updates
-- Per-node role stored in EEPROM, so one firmware binary is reused for all five nodes
+- [Android app](#android-app) over Bluetooth LE: finds the modules by itself, sets them up, updates their firmware, changes colours / welcome animation / features and shows diagnostics — no need to pull door cards apart
+- ArduinoOTA over Wi-Fi stays available as a second way in (`WIFI_OTA`)
+- Role, Wi-Fi network, password and light settings are stored in flash, so one firmware binary is reused for all five nodes
 
 **Master-only CAN-out helpers** (not bound to a UI yet, but wired in `Car`): `unlock()`, `unlockRemote()`, `openFrunk()`, `wakeup()`
 
@@ -89,7 +90,7 @@ One master ESP32 + four door slaves, all on a single Wi-Fi network that the mast
 | C-CAN   | 0x399 | Autopilot state, blind-spot detection, hands-on   |
 | C-CAN   | 0x273 | Vehicle control frame (template for TX) + ambient-light bit |
 
-Two CAN paths are supported: external MCP2515 over SPI (plain ESP32) or the native TWAI controller (Autosports ESP32 CAN board) — see [Boards](#boards). Chassis CAN always goes through MCP2515.
+Two CAN paths are supported: external MCP2515 over SPI (plain ESP32) or the native TWAI controller (Autosports ESP32 CAN board) — see [Boards](#boards). The two lines can be connected either way round: the master recognises the vehicle bus by the door frames (`0x102`, `0x103`) and swaps the inputs itself.
 
 The master runs a per-door state machine in `CarLight::processCarState` that maps those CAN signals into one of ~10 light states per door (`IDLE`, `DOOR_OPEN`, `TURNING`, `BLIND_SPOT`, `HANDS_ON_*`, etc.) plus one footwell state.
 
@@ -101,7 +102,13 @@ bytes 1..20  per door, repeated 4 times:
                state            (1 byte)
                age low → high   (4 bytes, little-endian)
 byte 21      welcome effect                   (1 byte)
+bytes 22..23 feature switches, little-endian  (see Feature in Settings.h)
+byte 24      brightness scale, 255 = 100 %
+bytes 25..27 colour at the front of the car   (R, G, B)
+bytes 28..30 colour at the rear of the car    (R, G, B)
 ```
+
+Bytes 22..30 are the car-wide settings made in the app. They live on the master and ride along with every packet, so a door module needs no settings of its own. Older door firmware ignores them.
 
 `age` is "milliseconds since this state was entered on the master." Slaves use it to align local animations (turn-signal wipe, hands-on flash) with the master's clock — there is no shared time synchronisation otherwise.
 
@@ -130,6 +137,23 @@ Slaves never read the CAN bus and have no knowledge of Tesla's protocol — only
 - One-way UDP + adaptive cadence means slaves can drop in and out without master state being affected.
 
 My TM3 is RWD, where the factory door-pocket light wires are inactive. I reuse those wires for low-voltage power delivery to each door slave. See "wiring" below.
+
+# Android app
+
+The app in [`android/`](android) talks to the modules over Bluetooth LE. Every module — master and doors — advertises itself, so the app lists them as soon as the car is on; nothing has to be paired.
+
+- **Modules** — the modules in range with role, firmware version and signal. Blink a module to see which one it is, assign or change its role, restart it, erase its settings. *Set up for all modules* writes your own Wi-Fi network name, Wi-Fi password and module password to every module and restarts them.
+- **Firmware update** — *Update all* sends the newest firmware to every module that is behind, the master last, and checks that each one comes back on the new version. The firmware comes from the images bundled with the app, from the latest [GitHub release](https://github.com/alex-aprm/TeslaAmbientLight/releases), or from a `.bin` file you pick. An image built for another chip is refused, and a firmware that fails to start is rolled back by the bootloader.
+- **Lights** — colour gradient along the side of the car (presets or your own two colours), brightness, welcome animation (with a Play button), and switches for turn signals, blind spot, Autopilot alerts, belt alert, open-door warning, dark in Reverse, footwell, pocket and mirror lights, right-hand drive and more. Changes show on the car immediately.
+- **Diagnostics** — per module: uptime, last restart reason, memory, Wi-Fi link, light packets; on the master also both CAN buses and everything it currently reads from the car. Common faults are spelled out ("only 3 of 4 doors connected", "no frames on the chassis bus", "last restart was a brownout").
+
+Build it with Android Studio or `cd android && ./gradlew assembleDebug`. `tools/build-firmware.sh` builds the firmware (ESP32-S3) and packs the image into the app, so it can update the car without an internet connection. Pushing a tag `vX.Y.Z` (matching `Version.h`) lets the [release workflow](.github/workflows/release.yml) build the images and the APK and attach them to the release.
+
+To look around without a car, start the app with a simulated one: `adb shell am start -n io.github.alexaprm.tal/.MainActivity --ez demo true`.
+
+**Security.** All settings and updates need the module password (the firmware default is `12345678`, the same value as `passwordOTA`). It is never sent over the air: the app proves it knows it (HMAC-SHA256 over a random challenge), and new Wi-Fi and module passwords travel encrypted with a key derived from the current one. Change the default — until you do, anyone within Bluetooth range can reconfigure or reflash the modules, and the master can send CAN frames. The Bluetooth link itself is not encrypted, so what the lights are doing and the diagnostics are readable by a nearby sniffer.
+
+The protocol is documented at the top of [`BleConfig.cpp`](BleConfig.cpp); [`Protocol.kt`](android/app/src/main/java/io/github/alexaprm/tal/Protocol.kt) is the app's side of it.
 
 # Requirements
 
@@ -163,7 +187,7 @@ The firmware supports a few different ESP32 variants. Pick the right one for eac
 
 ## Master
 
-The master is wired to both Vehicle CAN and Chassis CAN. Two options:
+The master is wired to both Vehicle CAN and Chassis CAN. Which line goes to which input does not matter, it is detected automatically (CAN-H and CAN-L within a line still do). Two options:
 
 - **Plain ESP32 + 2× MCP2515.** Default build. Both CAN buses go through external MCP2515 controllers over SPI. Uses `Car::init(vCanPin, cCanPin)` with chip-select pins 5 (V-CAN) and 13 (C-CAN). Set `#define AUTOSPORT_ESP32 false`.
 - **Autosports ESP32 CAN board.** Has a built-in TWAI/CAN transceiver, so Vehicle CAN runs natively on the SoC and only Chassis CAN needs an MCP2515. Uses `Car::initAS(cCanPin, vCanRxPin, vCanTxPin)`. Set `#define AUTOSPORT_ESP32 true`.
@@ -192,7 +216,9 @@ Each slave's role (`DOOR_FRONT_RIGHT`, `DOOR_FRONT_LEFT`, `DOOR_REAR_RIGHT`, `DO
 - `password = "12345678"` — the WPA2 password for the master AP (and the credential the door slaves use to join it).
 - `passwordOTA = "12345678"` — the Arduino OTA password used by every node, master and slaves.
 
-**You must change all three to your own values before flashing.** If you don't:
+These are only the defaults of a module that has never been set up: on its first start a module copies them to flash, and after that they are changed from the [Android app](#android-app) (*Set up for all modules*), not by reflashing. `passwordOTA` is the **module password**: it protects Bluetooth setup and updates, and ArduinoOTA if you enable it.
+
+**You must change all three to your own values — in the sketch before the first flash, or in the app right after.** If you don't:
 
 - Anyone within Wi-Fi range can join your AP using the credentials in this repo.
 - Once on the AP, anyone can push arbitrary firmware to any node over OTA. The master is wired to the chassis CAN bus and can transmit unlock / frunk / wakeup frames, so this is not just a lighting concern.
@@ -276,9 +302,19 @@ const bool readRoleFromEEPROM = true;
 Now the binary is role-agnostic — the same `.bin` runs unmodified on all five nodes. From this point on you can:
 
 - Flash any node over USB without changing source between nodes.
-- Flash over [ArduinoOTA](#features) once everything is installed in the car (default port `3232`, password = the `passwordOTA` you set in [Passwords](#passwords--change-before-flashing)). The slaves are at `192.168.4.11`–`192.168.4.14` and the master at `192.168.4.10` on the master AP.
+- Update over Bluetooth with the [Android app](#android-app) once everything is installed in the car. The app can also assign the role, so phase 1 is only needed if you prefer to do it from the sketch.
+- Or flash over ArduinoOTA as before (port `3232`, password = the module password; the slaves are at `192.168.4.11`–`.14`).
 
 If you ever need to re-assign a node (e.g. a replacement ESP32, or you're swapping front-left ↔ front-right), just rerun phase 1 for that one node.
+
+## Moving existing modules to the app-enabled firmware
+
+Firmware 2.0 adds Bluetooth, and the app can only reach modules that already run it. So each module needs this version once, the way you flashed it before:
+
+- **ESP32-S3** (what the released images are built for): the image fits the default partition scheme, so it can go over the old firmware's ArduinoOTA from the Arduino IDE, or over USB. No need to open the doors.
+- **ESP32-C3 / plain ESP32:** the image is too large for the default 1.2 MB app partition. Select *Minimal SPIFFS (1.9MB APP with OTA)* and flash over USB once (a partition scheme cannot be changed over the air), or build with `#define WIFI_OTA 0` on the C3.
+
+Flash it from your own copy of the sketch, with your `ssid`, `password`, `passwordOTA` and `AUTOSPORT_ESP32`: on its first start the module stores them in flash (the role is taken over from EEPROM), and from then on they are settings — later updates from the app use generic images and leave them alone. If the new firmware does not start, the bootloader returns to the previous one.
 
 # Used resources
 

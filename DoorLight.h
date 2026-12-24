@@ -4,10 +4,9 @@
 #include <Adafruit_NeoPixel.h>
 #include "CarLight.h"
 
-const int numPixelsFront = 136;
-const int numPixelsRear = 100;
-const int numPixelsPillar = 25;
-const int numPixels = numPixelsFront + numPixelsPillar + numPixelsRear;
+const int numPixelsPillar = 25;  // hidden in the B-pillar: a gap in the gradient
+// Array size; the real counts come from the app (CarLight::leds).
+const int maxPixels = maxPixelsFront + numPixelsPillar + maxPixelsRear;
 const bool pocketLedAddress = false;
 
 class DoorLight {
@@ -15,9 +14,12 @@ public:
   DoorLight();
   void init(byte doorNum, byte ledPin, byte pocketLedPin);
   void setColorByCarState(CarLight& carLight);
+  // Lights the whole strip in one colour, bypassing the state rendering.
+  // Used by the app to show which module is which.
+  void showSolid(byte r, byte g, byte b);
 protected:
-  int _numPixels;
-  Adafruit_NeoPixel* _strip;
+  int _numPixels = 0;
+  Adafruit_NeoPixel* _strip = nullptr;
   Adafruit_NeoPixel* _pocketStrip;
   byte _doorNum;
   byte _ledPin;
@@ -27,15 +29,23 @@ protected:
   byte _brightness;
   unsigned int _transition = 300;
   int _firstPixel = 0;
-  int _lastPixel = numPixelsFront - 1;
-  double _currentColor[3][numPixels];
-  uint32_t _oldColor[numPixels];
-  double _targetColor[3][numPixels];
-  uint32_t _oldTargetColor[numPixels];
+  int _lastPixel = 0;
+  int _numFront = 0;
+  // float, not double: halves the RAM so the larger maximum fits.
+  float _currentColor[3][maxPixels];
+  uint32_t _oldColor[maxPixels];
+  float _targetColor[3][maxPixels];
+  uint32_t _oldTargetColor[maxPixels];
   unsigned long _colorTransitionLastMs;
   unsigned long _targetStateMs;
+  byte _colorStart[3] = { 255, 0, 255 };
+  byte _colorEnd[3] = { 0, 230, 255 };
+  double _gradient(byte c, int i);
+  void _nightColor(double rgb[3]);
   bool _wasTurning = false;
   unsigned long _turnStartMs = 0;
+  void _setLayout(const byte* leds);
+  void _resize(int numPixels, int first, int last);
   void _setTargetColor(int i, double r, double g, double b);
   void _setCurrentColor(int i, double r, double g, double b);
   void _updateTargetColor(int i, double r, double g, double b);

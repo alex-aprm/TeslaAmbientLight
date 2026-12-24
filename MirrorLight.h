@@ -5,8 +5,6 @@
 #include "CarLight.h"
 #include "DoorLight.h"
 
-const int numPixelsMirror = 15;
-
 class MirrorLight : public DoorLight {
 public:
   MirrorLight();

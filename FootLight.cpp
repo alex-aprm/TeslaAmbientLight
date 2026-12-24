@@ -10,6 +10,7 @@ void FootLight::initHL(byte doorNum, byte ledHLPin) {
   _lastPixel = numPixelsFoot - 1;
   _transition = 1000;
   _numPixels = numPixelsFoot;
+  _doorNum = doorNum;
   if (doorNum == 1) {
     _ledChannel = LEDC_CHANNEL_0;
     _ledTimer = LEDC_TIMER_0;
@@ -48,12 +49,28 @@ void FootLight::initRGB(byte doorNum, byte ledPin) {
   _lastPixel = numPixelsFoot - 1;
   _transition = 1000;
   _numPixels = numPixelsFoot;
-  _strip = new Adafruit_NeoPixel(numPixels, ledPin, NEO_GRB + NEO_KHZ800);
+  _doorNum = doorNum;
+  _strip = new Adafruit_NeoPixel(numPixelsFoot, ledPin, NEO_GRB + NEO_KHZ800);
   _strip->begin();
 }
 
+// Used by the app to show which module is the master.
+void FootLight::showSolid(bool on) {
+  if (_ledHLPin > 0) {
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, _ledChannel, on ? 255 : 0);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, _ledChannel);
+  } else if (_strip) {
+    DoorLight::showSolid(on ? 255 : 0, on ? 255 : 0, on ? 255 : 0);
+  }
+}
+
 void FootLight::setColorByCarState(CarLight& carLight) {
-  _stripBrightness = 0x50;
+  if (carLight.blink) {
+    showSolid(carLight.blink == 1);
+    return;
+  }
+  byte strip = _doorNum == 1 ? STRIP_FOOT_L : STRIP_FOOT_R;
+  _stripBrightness = carLight.trimmed(0x50, strip);
   if (carLight.footwellLightState == FOOTWELL_ON) {
     for (int i = 0; i < numPixelsFoot; i++) {
       _setTargetColor(i, 255, 180, 180);
@@ -67,7 +84,7 @@ void FootLight::setColorByCarState(CarLight& carLight) {
   _fadeColor();
 
   if (_ledHLPin > 0) {
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, _ledChannel, round(_currentColor[0][0]));
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, _ledChannel, carLight.trimmed(round(_currentColor[0][0]), strip));
     ledc_update_duty(LEDC_LOW_SPEED_MODE, _ledChannel);
   } else {
     _pushColorToStrip();

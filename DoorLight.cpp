@@ -5,13 +5,7 @@ DoorLight::DoorLight() {
 }
 
 void DoorLight::init(byte doorNum, byte ledPin, byte pocketLedPin) {
-  _numPixels = numPixels;
   _doorNum = doorNum;
-  if (doorNum > 1) {
-    _firstPixel = numPixelsFront + numPixelsPillar;
-    _lastPixel = numPixels - 1;
-  }
-
   _pocketLedPin = pocketLedPin;
 
   if (pocketLedAddress) {
@@ -21,19 +15,90 @@ void DoorLight::init(byte doorNum, byte ledPin, byte pocketLedPin) {
   } else {
     pinMode(_pocketLedPin, OUTPUT);
   }
-  _strip = new Adafruit_NeoPixel(max(numPixelsFront, numPixelsRear), ledPin, NEO_GRB + NEO_KHZ800);
-
+  _strip = new Adafruit_NeoPixel(1, ledPin, NEO_GRB + NEO_KHZ800);
   _strip->begin();
   _strip->setBrightness(30);
+  CarConfig defaults;
+  _setLayout(defaults.leds);
+}
+
+// The whole side of the car is one chain: front door, pillar gap, rear door.
+// Door numbers: even right, odd left; the side's front door is doorNum % 2.
+void DoorLight::_setLayout(const byte* leds) {
+  int front = leds[_doorNum % 2];
+  int rear = leds[2 + _doorNum % 2];
+  _numFront = front;
+  if (_doorNum > 1)
+    _resize(front + numPixelsPillar + rear, front + numPixelsPillar, front + numPixelsPillar + rear - 1);
+  else
+    _resize(front + numPixelsPillar + rear, 0, front - 1);
+}
+
+// Changes the LED count. Blanks the old length first, so LEDs that are no
+// longer driven do not stay lit, and forces a full redraw.
+void DoorLight::_resize(int numPixels, int first, int last) {
+  if (numPixels == _numPixels && first == _firstPixel && last == _lastPixel)
+    return;
   _strip->clear();
-  for (int i = _firstPixel; i <= numPixelsFront; i++)
-    _strip->setPixelColor(i - _firstPixel, Adafruit_NeoPixel::Color(0, 0, 0));
   _strip->show();
+  _strip->updateLength(last - first + 1);
+  _numPixels = numPixels;
+  _firstPixel = first;
+  _lastPixel = last;
+  memset(_oldColor, 0xFF, sizeof(_oldColor));
+}
+
+// Idle colour of pixel i, 0..255: a gradient along the whole side of the car.
+double DoorLight::_gradient(byte c, int i) {
+  return _colorStart[c] + ((double)_colorEnd[c] - _colorStart[c]) * i / _numPixels;
+}
+
+// Night light: one solid colour close to the palette that lights only one or
+// two of the LED colours. The weakest component of the palette's average is
+// dropped, and the middle one too when it adds little. Result is 0..1.
+void DoorLight::_nightColor(double rgb[3]) {
+  double c[3];
+  byte lo = 0, hi = 0;
+  for (byte k = 0; k < 3; k++) {
+    c[k] = ((double)_colorStart[k] + _colorEnd[k]) / 2;
+    if (c[k] < c[lo]) lo = k;
+    if (c[k] > c[hi]) hi = k;
+  }
+  if (c[hi] <= 0) {
+    rgb[0] = rgb[1] = 0;
+    rgb[2] = 1;
+    return;
+  }
+  if (lo == hi) lo = (hi + 1) % 3;  // all equal: still drop one
+  byte mid = 3 - lo - hi;
+  rgb[hi] = 1;
+  rgb[lo] = 0;
+  rgb[mid] = c[mid] < c[hi] / 4 ? 0 : c[mid] / c[hi];
+}
+
+void DoorLight::showSolid(byte r, byte g, byte b) {
+  for (int i = 0; i < _numPixels; i++) {
+    _setCurrentColor(i, r, g, b);
+    _updateTargetColor(i, r, g, b);
+  }
+  _stripBrightness = 0x60;
+  _pushColorToStrip();
+  _oldBrightness = _stripBrightness;
 }
 
 void DoorLight::setColorByCarState(CarLight& carLight) {
+  _setLayout(carLight.leds);
+  if (carLight.blink) {
+    byte v = carLight.blink == 1 ? 255 : 0;
+    showSolid(v, v, v);
+    return;
+  }
   DoorState state = carLight.doorLightState[_doorNum];
   _brightness = carLight.brightness;
+  for (byte c = 0; c < 3; c++) {
+    _colorStart[c] = carLight.colorStart[c];
+    _colorEnd[c] = carLight.colorEnd[c];
+  }
   unsigned long stateAge = millis() - carLight.doorLightMs[_doorNum];
   double max = 255;
   if (_brightness < 0x05) {
@@ -41,6 +106,11 @@ void DoorLight::setColorByCarState(CarLight& carLight) {
   } else {
     max = map(_brightness, 0x05, 0xFF, 0x40, 0xFF);
   }
+  bool nightLight = _brightness < 0x0A && carLight.hasFeature(FEATURE_NIGHT_LIGHT);
+  double night[3];
+  _nightColor(night);
+  // The app's brightness setting scales the strip as a whole.
+  _brightness = carLight.trimmed((unsigned int)_brightness * carLight.brightnessScale / 255, _doorNum);
 
   bool pocketLight = true;
   if (state == DOOR_OPEN) {
@@ -66,19 +136,16 @@ void DoorLight::setColorByCarState(CarLight& carLight) {
     }
   } else if (state == IDLE_INIT || state == IDLE || isTurningBlindSpot(state) || state == BLIND_SPOT || state == HANDS_ON_REQUIRED || state == HANDS_ON_WARNING || state == HANDS_ON_ALERT) {
     for (int i = 0; i < _numPixels; i++) {
-      if (_brightness < 0x0A) {
-        _setTargetColor(i, 0, 0, max);
+      if (nightLight) {
+        _setTargetColor(i, night[0] * max, night[1] * max, night[2] * max);
       } else {
-        double r = max - map(i, 0, _numPixels, 0, max);
-        double gMax = max * 0.9;
-        if (gMax < 40)
-          gMax = 40;
-        double g = map(i, 0, _numPixels, 0, gMax);
-        _setTargetColor(i, r, g, max);
+        double k = max / 255;
+        _setTargetColor(i, _gradient(0, i) * k, _gradient(1, i) * k, _gradient(2, i) * k);
       }
     }
   }
 
+  pocketLight = pocketLight && carLight.hasFeature(FEATURE_POCKET_LIGHTS);
   if (pocketLedAddress) {
     _pocketStrip->clear();
     if (pocketLight)
@@ -95,7 +162,7 @@ void DoorLight::setColorByCarState(CarLight& carLight) {
   if (state == IDLE_INIT) {
     _stripBrightness = _brightness;
     for (int i = 0; i < _numPixels; i++) {
-      _setTargetColor(i, 255 - map(i, 0, _numPixels, 0, 255), map(i, 0, _numPixels, 0, 255), 255);
+      _setTargetColor(i, _gradient(0, i), _gradient(1, i), _gradient(2, i));
     }
     if (carLight.activeWelcomeEffect != WELCOME_STOCK && carLight.activeWelcomeEffect < WELCOME_COUNT) {
       _welcome(carLight.activeWelcomeEffect, stateAge);
@@ -128,14 +195,16 @@ void DoorLight::setColorByCarState(CarLight& carLight) {
 
 
   int border = 35;
+  if (border > _numFront)
+    border = _numFront;
 
   if (isTurning(state) && !_wasTurning)
     _turnStartMs = carLight.doorLightMs[_doorNum];
   _wasTurning = isTurning(state);
 
   if (isTurning(state)) {
-    // The master passes the lamp phase as the state itself; here it is only
-    // wiped along the strip from pixel 0: on one by one, then off one by one.
+    // The master passes the lamp phase as the state itself. Lit: the whole
+    // segment comes on at once. Dark: it goes off one by one from pixel 0.
     int pos = border;
     if (stateAge < turnWipeMs)
       pos = map(stateAge, 0, turnWipeMs, 0, border);
@@ -147,10 +216,10 @@ void DoorLight::setColorByCarState(CarLight& carLight) {
     // timed from the moment the turn signal started; later blinks find the
     // rest of the strip black already.
     unsigned long turnAge = millis() - _turnStartMs;
-    long wave = numPixelsFront;
-    if (turnAge < (unsigned long)turnWipeMs * numPixelsFront / border)
+    long wave = _numFront;
+    if (turnAge < (unsigned long)turnWipeMs * _numFront / border)
       wave = (long)turnAge * border / turnWipeMs;
-    for (int i = border; i < numPixelsFront; i++) {
+    for (int i = border; i < _numFront; i++) {
       if (isTurningBlindSpot(state)) {
         _setTargetColor(i, max, 0, 0);
         _setCurrentColor(i, max, 0, 0);
@@ -160,7 +229,7 @@ void DoorLight::setColorByCarState(CarLight& carLight) {
       }
     }
     for (int i = 0; i < border; i++) {
-      if ((i < pos) == lit) {
+      if (lit || i >= pos) {
         _setTargetColor(i, r, g, 0);
         _setCurrentColor(i, r, g, 0);
       } else {
@@ -192,9 +261,9 @@ void DoorLight::_welcome(byte effect, unsigned long age) {
     float p = (float)i / (_numPixels - 1);
     float d = fabsf(p - 0.5f) * 2;  // distance from the middle, 0..1
     float k = 0, w = 0;
-    float r = 255 - map(i, 0, _numPixels, 0, 255);
-    float g = map(i, 0, _numPixels, 0, 255);
-    float b = 255;
+    float r = _gradient(0, i);
+    float g = _gradient(1, i);
+    float b = _gradient(2, i);
 
     switch (effect) {
       case WELCOME_WIPE: {

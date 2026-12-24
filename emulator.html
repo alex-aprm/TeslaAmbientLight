@@ -127,7 +127,7 @@ const DOOR_NAMES = ['Front right', 'Front left', 'Rear right', 'Rear left'];
 const numPixelsFront = 136, numPixelsRear = 100, numPixelsPillar = 25;
 const numPixels = numPixelsFront + numPixelsPillar + numPixelsRear;
 const numPixelsMirror = 15, numPixelsFoot = 3;
-const turnWipeMs = 100, beltBlinkMs = 500, welcomeMs = 2000;
+const turnWipeMs = 150, beltBlinkMs = 500, welcomeMs = 2000, welcomeDelayMs = 1000;
 const W_FX = { STOCK: 0, WIPE: 1, BLOOM: 2, COLLIDE: 3, SPARKLE: 4, RAINBOW: 5, BREATHE: 6, SCANNER: 7,
   STACK: 8, HEARTBEAT: 9, METEOR: 10, COUNT: 11, RANDOM: 255 };
 const WELCOME_NAMES = ['Stock comet', 'Wipe', 'Bloom', 'Collide', 'Sparkle', 'Rainbow', 'Breathe', 'Scanner',
@@ -239,8 +239,10 @@ class CarLight {
       this.someDoorOpen = car.doorOpen[i] || this.someDoorOpen;
       if (car.doorOpen[i] && st[i] !== S.DOOR_OPEN)
         this._changeDoorLightState(i, S.DOOR_OPEN);
-      if (!car.doorOpen[i] && st[i] === S.DOOR_OPEN)
-        this._changeDoorLightState(i, S.IDLE_INIT);
+      if (!car.doorOpen[i] && st[i] === S.DOOR_OPEN) {
+        this._changeDoorLightState(i, S.WAIT);  // the welcome follows after welcomeDelayMs
+        this.doorClosedMs = now;
+      }
     }
 
     if (this.someDoorOpen) {
@@ -250,14 +252,14 @@ class CarLight {
     } else {
       for (let i = 0; i < 4; i++)
         if (st[i] === S.DOOR_WAIT)
-          this._changeDoorLightState(i, S.IDLE_INIT);
+          this._changeDoorLightState(i, S.WAIT);
     }
 
     if (!car.displayOn || !car.ambientLight) {
       for (let i = 0; i < 4; i++)
         if (st[i] === S.IDLE || st[i] === S.IDLE_INIT || st[i] === S.DIMMED)
           this._changeDoorLightState(i, S.WAIT);
-    } else {
+    } else if (now - (this.doorClosedMs ?? -Infinity) >= welcomeDelayMs) {
       for (let i = 0; i < 4; i++)
         if (st[i] === S.WAIT)
           this._changeDoorLightState(i, S.IDLE_INIT);
@@ -536,7 +538,7 @@ class DoorLight extends Strip {
         }
       }
       for (let i = 0; i < border; i++) {
-        if ((i < pos) === lit) { this.setTarget(i, r, g, 0); this.setCurrent(i, r, g, 0); }
+        if (lit || i >= pos) { this.setTarget(i, r, g, 0); this.setCurrent(i, r, g, 0); }
         else { this.setTarget(i, 0, 0, 0); this.setCurrent(i, 0, 0, 0); }
       }
     }

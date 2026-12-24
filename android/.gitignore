@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+# Firmware images are built by tools/build-firmware.sh (or CI), not committed.
+app/src/main/assets/firmware/*.bin
+app/src/main/assets/firmware/manifest.json

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- A light strip running along a door line, magenta to cyan. -->
+    <path
+        android:pathData="M30,64 C39,64 43,47 54,47 L78,47"
+        android:strokeWidth="13"
+        android:strokeLineCap="round"
+        android:strokeAlpha="0.25">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="30" android:startY="60" android:endX="78" android:endY="47" android:type="linear">
+                <item android:offset="0" android:color="#FFFF00FF" />
+                <item android:offset="1" android:color="#FF00E6FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:pathData="M30,64 C39,64 43,47 54,47 L78,47"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:startX="30" android:startY="60" android:endX="78" android:endY="47" android:type="linear">
+                <item android:offset="0" android:color="#FFFF00FF" />
+                <item android:offset="1" android:color="#FF00E6FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

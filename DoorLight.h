@@ -32,10 +32,12 @@ protected:
   int _lastPixel = 0;
   int _numFront = 0;
   // float, not double: halves the RAM so the larger maximum fits.
-  float _currentColor[3][maxPixels];
-  uint32_t _oldColor[maxPixels];
-  float _targetColor[3][maxPixels];
-  uint32_t _oldTargetColor[maxPixels];
+  // Allocated by init, not static: a module uses only some of the lights, and
+  // the plain ESP32 has no static RAM for all of them next to Bluetooth.
+  float (*_currentColor)[maxPixels] = nullptr;
+  uint32_t* _oldColor = nullptr;
+  float (*_targetColor)[maxPixels] = nullptr;
+  uint32_t* _oldTargetColor = nullptr;
   unsigned long _colorTransitionLastMs;
   unsigned long _targetStateMs;
   byte _colorStart[3] = { 255, 0, 255 };
@@ -44,6 +46,7 @@ protected:
   void _nightColor(double rgb[3]);
   bool _wasTurning = false;
   unsigned long _turnStartMs = 0;
+  void _allocate();
   void _setLayout(const byte* leds);
   void _resize(int numPixels, int first, int last);
   void _setTargetColor(int i, double r, double g, double b);

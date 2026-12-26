@@ -142,12 +142,20 @@ My TM3 is RWD, where the factory door-pocket light wires are inactive. I reuse t
 
 The app in [`android/`](android) talks to the modules over Bluetooth LE. Every module — master and doors — advertises itself, so the app lists them as soon as the car is on; nothing has to be paired.
 
+<p>
+  <img src="images/app-modules.png" width="24%" alt="Modules tab: firmware update and the modules in range">
+  <img src="images/app-lights.png" width="24%" alt="Lights tab: colours, brightness and welcome animation">
+  <img src="images/app-diagnostics.png" width="24%" alt="Diagnostics tab: state of the master module">
+  <img src="images/app-test.png" width="24%" alt="Test tab: simulated car state">
+</p>
+
 - **Modules** — the modules in range with role, firmware version and signal. Blink a module to see which one it is, assign or change its role, restart it, erase its settings. *Set up for all modules* writes your own Wi-Fi network name, Wi-Fi password and module password to every module and restarts them.
 - **Firmware update** — *Update all* sends the newest firmware to every module that is behind, the master last, and checks that each one comes back on the new version. The firmware comes from the images bundled with the app, from the latest [GitHub release](https://github.com/alex-aprm/TeslaAmbientLight/releases), or from a `.bin` file you pick. An image built for another chip is refused, and a firmware that fails to start is rolled back by the bootloader.
 - **Lights** — colour gradient along the side of the car (presets or your own two colours), brightness, welcome animation (with a Play button), and switches for turn signals, blind spot, Autopilot alerts, belt alert, open-door warning, dark in Reverse, footwell, pocket and mirror lights, right-hand drive and more. Changes show on the car immediately.
 - **Diagnostics** — per module: uptime, last restart reason, memory, Wi-Fi link, light packets; on the master also both CAN buses and everything it currently reads from the car. Common faults are spelled out ("only 3 of 4 doors connected", "no frames on the chassis bus", "last restart was a brownout").
+- **Test** — make the lights show a situation you choose (gear, turn signals, blind spot, hands-on alerts and so on) instead of what the car reports. Nothing is sent to the car.
 
-Build it with Android Studio or `cd android && ./gradlew assembleDebug`. `tools/build-firmware.sh` builds the firmware (ESP32-S3) and packs the image into the app, so it can update the car without an internet connection. Pushing a tag `vX.Y.Z` (matching `Version.h`) lets the [release workflow](.github/workflows/release.yml) build the images and the APK and attach them to the release.
+Build it with Android Studio or `cd android && ./gradlew assembleDebug`. `tools/build-firmware.sh` builds the firmware (ESP32-S3 and plain ESP32) and packs the images into the app, so it can update the car without an internet connection. Pushing a tag `vX.Y.Z` (matching `Version.h`) lets the [release workflow](.github/workflows/release.yml) build the images and the APK and attach them to the release.
 
 To look around without a car, start the app with a simulated one: `adb shell am start -n io.github.alexaprm.tal/.MainActivity --ez demo true`.
 
@@ -311,8 +319,8 @@ If you ever need to re-assign a node (e.g. a replacement ESP32, or you're swappi
 
 Firmware 2.0 adds Bluetooth, and the app can only reach modules that already run it. So each module needs this version once, the way you flashed it before:
 
-- **ESP32-S3** (what the released images are built for): the image fits the default partition scheme, so it can go over the old firmware's ArduinoOTA from the Arduino IDE, or over USB. No need to open the doors.
-- **ESP32-C3 / plain ESP32:** the image is too large for the default 1.2 MB app partition. Select *Minimal SPIFFS (1.9MB APP with OTA)* and flash over USB once (a partition scheme cannot be changed over the air), or build with `#define WIFI_OTA 0` on the C3.
+- **ESP32-S3:** the image fits the default partition scheme, so it can go over the old firmware's ArduinoOTA from the Arduino IDE, or over USB. No need to open the doors.
+- **ESP32-C3 / plain ESP32:** the image is too large for the default 1.2 MB app partition. Select *Minimal SPIFFS (1.9MB APP with OTA)* and flash over USB once (a partition scheme cannot be changed over the air), or build with `#define WIFI_OTA 0` on the C3. After that the app updates a plain ESP32 with its bundled image; there is no ready-made image for the C3.
 
 Flash it from your own copy of the sketch, with your `ssid`, `password`, `passwordOTA` and `AUTOSPORT_ESP32`: on its first start the module stores them in flash (the role is taken over from EEPROM), and from then on they are settings — later updates from the app use generic images and leave them alone. If the new firmware does not start, the bootloader returns to the previous one.
 

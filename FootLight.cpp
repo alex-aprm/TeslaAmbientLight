@@ -6,6 +6,7 @@ FootLight::FootLight() {
 }
 
 void FootLight::initHL(byte doorNum, byte ledHLPin) {
+  _allocate();
   _firstPixel = 0;
   _lastPixel = numPixelsFoot - 1;
   _transition = 1000;
@@ -45,6 +46,7 @@ void FootLight::initHL(byte doorNum, byte ledHLPin) {
 }
 
 void FootLight::initRGB(byte doorNum, byte ledPin) {
+  _allocate();
   _firstPixel = 0;
   _lastPixel = numPixelsFoot - 1;
   _transition = 1000;

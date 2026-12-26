@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Builds the firmware and packs the image into the Android app
+# Builds the firmware and packs the images into the Android app
 # (android/app/src/main/assets/firmware), so the app can update the modules
 # without an internet connection.
 #
-#   tools/build-firmware.sh                  ESP32-S3, the chip of all modules
+#   tools/build-firmware.sh                  ESP32-S3 and plain ESP32
 #   tools/build-firmware.sh esp32s3 esp32c3  other chips, if you use them
 #
 # Needs arduino-cli with the esp32 core and the libraries from the README.
@@ -32,15 +32,15 @@ sed -i -E \
   "$sketch/TeslaAmbientLight.ino"
 grep -q '^const char\* ssid = "T3LIGHT";' "$sketch/TeslaAmbientLight.ino" || { echo "Could not reset the credentials in the sketch copy" >&2; exit 1; }
 
-# chip : board options. The modules are ESP32-S3. The others are not part of
-# a release: on the C3 and the plain ESP32 the image, with Bluetooth and Wi-Fi
+# chip : board options. ESP32-S3 and plain ESP32 are part of a release, the C3
+# is not. On the C3 and the plain ESP32 the image, with Bluetooth and Wi-Fi
 # OTA, needs the 1.9 MB app partition.
 declare -A boards=(
   [esp32s3]="esp32:esp32:esp32s3"
   [esp32c3]="esp32:esp32:esp32c3:PartitionScheme=min_spiffs"
   [esp32]="esp32:esp32:esp32:PartitionScheme=min_spiffs"
 )
-chips=("${@:-esp32s3}")
+chips=("${@:-esp32s3 esp32}")
 
 files=""
 for chip in ${chips[@]}; do

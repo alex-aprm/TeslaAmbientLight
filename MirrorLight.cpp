@@ -5,6 +5,7 @@ MirrorLight::MirrorLight() {
 }
 
 void MirrorLight::init(byte doorNum, byte ledPin) {
+  _allocate();
   _doorNum = doorNum;
   _transition = 100;
   _strip = new Adafruit_NeoPixel(1, ledPin, NEO_GRB + NEO_KHZ800);

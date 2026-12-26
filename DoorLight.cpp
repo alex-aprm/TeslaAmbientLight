@@ -4,7 +4,18 @@
 DoorLight::DoorLight() {
 }
 
+// Every init calls this first. The arrays start zeroed.
+void DoorLight::_allocate() {
+  if (_currentColor)
+    return;
+  _currentColor = new float[3][maxPixels]();
+  _oldColor = new uint32_t[maxPixels]();
+  _targetColor = new float[3][maxPixels]();
+  _oldTargetColor = new uint32_t[maxPixels]();
+}
+
 void DoorLight::init(byte doorNum, byte ledPin, byte pocketLedPin) {
+  _allocate();
   _doorNum = doorNum;
   _pocketLedPin = pocketLedPin;
 
@@ -45,7 +56,7 @@ void DoorLight::_resize(int numPixels, int first, int last) {
   _numPixels = numPixels;
   _firstPixel = first;
   _lastPixel = last;
-  memset(_oldColor, 0xFF, sizeof(_oldColor));
+  memset(_oldColor, 0xFF, maxPixels * sizeof(_oldColor[0]));
 }
 
 // Idle colour of pixel i, 0..255: a gradient along the whole side of the car.
